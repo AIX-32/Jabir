@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jabir Arrow</title>
+  <style>
+    :root { --bg:#f3f3ee; --ink:#1a1a18; --muted:#6a6a64; --line:#d2d2ca; --olive:#606c38; --panel:#e8e8e2; }
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{background:var(--bg);color:var(--ink);font:12px/1.4 ui-monospace,"SF Mono",Menlo,monospace;}
+    .wrap{display:grid;grid-template-columns:1fr 350px;min-height:100vh;}
+    .view{padding:16px;}
+    .label{font-size:11px;letter-spacing:2px;color:var(--muted);margin-bottom:10px;}
+    #scene{width:100%;height:calc(100vh - 70px);border:1px solid var(--line);background:#ecece6;display:block;}
+    .panel{border-left:1px solid var(--line);background:var(--panel);padding:14px;overflow:auto;max-height:100vh;}
+    .group{margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--line);}
+    .group h3{font-size:10px;letter-spacing:1.5px;color:var(--muted);margin-bottom:8px;font-weight:600;}
+    .row{display:grid;grid-template-columns:58px 1fr 54px;gap:6px;align-items:center;margin-bottom:5px;}
+    .row label{color:#444}
+    .row input[type=range]{width:100%}
+    .row input[type=number]{width:100%;background:#f3f3ee;border:1px solid #cfcfc7;color:var(--ink);padding:4px;font:11px ui-monospace,monospace;}
+    textarea{width:100%;min-height:150px;background:#f3f3ee;border:1px solid #cfcfc7;color:var(--ink);padding:8px;font:10px ui-monospace,monospace;resize:vertical;}
+    .btns{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap;}
+    button{background:#f3f3ee;border:1px solid #bdbdb5;color:var(--ink);padding:7px 10px;font:10px ui-monospace,monospace;letter-spacing:1px;cursor:pointer;}
+    button:hover{border-color:#888}
+    @media (max-width: 900px){.wrap{grid-template-columns:1fr}.panel{max-height:none;border-left:none;border-top:1px solid var(--line)}#scene{height:60vh}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="view">
+      <div class="label">// ARROW STUDY</div>
+      <canvas id="scene"></canvas>
+    </div>
+    <div class="panel">
+      <div class="group"><h3>CAMERA</h3><div id="g-cam"></div></div>
+      <div class="group"><h3>ORIGIN (NEAR)</h3><div id="g-p0"></div></div>
+      <div class="group"><h3>CONTROL 1</h3><div id="g-p1"></div></div>
+      <div class="group"><h3>CONTROL 2</h3><div id="g-p2"></div></div>
+      <div class="group"><h3>TARGET (FAR)</h3><div id="g-p3"></div></div>
+      <div class="group"><h3>SHAFT (RECTANGULAR)</h3><div id="g-shaft"></div></div>
+      <div class="group"><h3>HEAD</h3><div id="g-head"></div></div>
+      <div class="group">
+        <h3>JSON</h3>
+        <div class="btns">
+          <button id="copy">COPY JSON</button>
+          <button id="apply">APPLY JSON</button>
+          <button id="reset">RESET</button>
+        </div>
+        <textarea id="json"></textarea>
+      </div>
+    </div>
+  </div>
+
+  <script type="importmap">
+    { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+
+    const DEFAULT = {
+      camera: { x:-1.5, y:3.2, z:10.5, lookX:0.2, lookY:1.4, lookZ:-1.5, fov:38 },
+      p0: { x:0, y:0.35, z:4.5 },
+      p1: { x:0, y:4.8, z:1.5 },
+      p2: { x:0.2, y:4.8, z:-1.8 },
+      p3: { x:0.4, y:0.35, z:-4.2 },
+      shaft: { widthStart:1.1, widthEnd:0.8, heightStart:0.35, heightEnd:0.25, segments:90 },
+      head: { width:2.2, height:0.4, length:1.3 }
+    };
+    let S = JSON.parse(JSON.stringify(DEFAULT));
+
+    const canvas = document.getElementById('scene');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setClearColor(0xecece6, 1);
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0xecece6, 18, 45);
+    const camera = new THREE.PerspectiveCamera(S.camera.fov, 1, 0.1, 100);
+
+    function resize() {
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    window.addEventListener('resize', resize);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.78));
+    const key = new THREE.DirectionalLight(0xffffff, 0.92); key.position.set(4,10,6); scene.add(key);
+    const fill = new THREE.DirectionalLight(0xdde6c0, 0.35); fill.position.set(-6,4,2); scene.add(fill);
+
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(14,14), new THREE.MeshStandardMaterial({ color:0xe7e7e1, roughness:1 }));
+    plane.rotation.x = -Math.PI/2; scene.add(plane);
+    const grid = new THREE.GridHelper(14,14,0xcfcfc7,0xd8d8d0); grid.position.y=0.01; scene.add(grid);
+
+    function region(x,z,w,d,color){
+      const g=new THREE.BoxGeometry(w,0.06,d);
+      const m=new THREE.Mesh(g, new THREE.MeshStandardMaterial({color:0xdededa,roughness:1}));
+      m.position.set(x,0.03,z); scene.add(m);
+      const dot=new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.12,0.08,24), new THREE.MeshStandardMaterial({color}));
+      dot.position.set(x,0.07,z); scene.add(dot);
+    }
+    region(0,4.2,2.8,1.8,0x606c38);
+    region(0.4,-4.0,3.0,2.0,0x1a1a18);
+
+    let arrowGroup = new THREE.Group();
+    scene.add(arrowGroup);
+
+    function clearArrow(){
+      while(arrowGroup.children.length){
+        const o=arrowGroup.children[0];
+        if(o.geometry) o.geometry.dispose();
+        if(o.material) o.material.dispose();
+        arrowGroup.remove(o);
+      }
+    }
+
+    function makeCurve(){
+      return new THREE.CubicBezierCurve3(
+        new THREE.Vector3(S.p0.x,S.p0.y,S.p0.z),
+        new THREE.Vector3(S.p1.x,S.p1.y,S.p1.z),
+        new THREE.Vector3(S.p2.x,S.p2.y,S.p2.z),
+        new THREE.Vector3(S.p3.x,S.p3.y,S.p3.z)
+      );
+    }
+
+    const UP = new THREE.Vector3(0,1,0);
+
+    // Rectangular lofted shaft: width across, height vertical (thickness).
+    function buildShaft(curve){
+      const segs = Math.max(4, Math.floor(S.shaft.segments));
+      const pos = [];
+      const idx = [];
+
+      const frames = [];
+      for(let i=0;i<=segs;i++){
+        const t = i/segs;
+        const p = curve.getPointAt(t);
+        const T = curve.getTangentAt(t).normalize();
+        let B = new THREE.Vector3().crossVectors(T, UP);
+        if(B.lengthSq() < 1e-4) B = new THREE.Vector3(1,0,0);
+        B.normalize();
+        const N = new THREE.Vector3().crossVectors(B, T).normalize();
+        const w = S.shaft.widthStart + (S.shaft.widthEnd - S.shaft.widthStart) * t;
+        const h = S.shaft.heightStart + (S.shaft.heightEnd - S.shaft.heightStart) * t;
+        const hw = w/2, hh = h/2;
+        // 4 corners
+        const c = [
+          p.clone().addScaledVector(B, hw).addScaledVector(N, hh),
+          p.clone().addScaledVector(B,-hw).addScaledVector(N, hh),
+          p.clone().addScaledVector(B,-hw).addScaledVector(N,-hh),
+          p.clone().addScaledVector(B, hw).addScaledVector(N,-hh),
+        ];
+        frames.push({p,T,B,N,c,w,h});
+        for(const v of c) pos.push(v.x,v.y,v.z);
+      }
+
+      for(let i=0;i<segs;i++){
+        const a0 = i*4, b0 = (i+1)*4;
+        for(let k=0;k<4;k++){
+          const k2=(k+1)%4;
+          idx.push(a0+k, a0+k2, b0+k);
+          idx.push(a0+k2, b0+k2, b0+k);
+        }
+      }
+      // start cap
+      idx.push(0,1,2, 0,2,3);
+      // end cap
+      const base = segs*4;
+      idx.push(base, base+2, base+1, base, base+3, base+2);
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return { geo, frames };
+    }
+
+    // Boxy tapered arrowhead
+    function buildHead(endFrame){
+      const {p,T,B,N} = endFrame;
+      const w = S.head.width, h = S.head.height, L = S.head.length;
+      const hw=w/2, hh=h/2;
+      const base = [
+        p.clone().addScaledVector(B, hw).addScaledVector(N, hh),
+        p.clone().addScaledVector(B,-hw).addScaledVector(N, hh),
+        p.clone().addScaledVector(B,-hw).addScaledVector(N,-hh),
+        p.clone().addScaledVector(B, hw).addScaledVector(N,-hh),
+      ];
+      const tip = p.clone().addScaledVector(T, L);
+      const pos=[];
+      const idx=[];
+      for(const v of base) pos.push(v.x,v.y,v.z);
+      pos.push(tip.x,tip.y,tip.z); // index 4
+      // sides to tip
+      for(let k=0;k<4;k++){
+        const k2=(k+1)%4;
+        idx.push(k, k2, 4);
+      }
+      // base cap
+      idx.push(0,2,1, 0,3,2);
+      const geo=new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function build(){
+      clearArrow();
+      const curve = makeCurve();
+
+      const { geo: shaftGeo, frames } = buildShaft(curve);
+      const shaftMat = new THREE.MeshStandardMaterial({ color:0x606c38, roughness:0.55, metalness:0.02, flatShading:true, side:THREE.DoubleSide });
+      arrowGroup.add(new THREE.Mesh(shaftGeo, shaftMat));
+
+      const headGeo = buildHead(frames[frames.length-1]);
+      const headMat = new THREE.MeshStandardMaterial({ color:0x74804a, roughness:0.5, metalness:0.02, flatShading:true, side:THREE.DoubleSide });
+      arrowGroup.add(new THREE.Mesh(headGeo, headMat));
+
+      // ground projection
+      const pts = curve.getPoints(80).map(p => new THREE.Vector3(p.x,0.02,p.z));
+      const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
+      const lineMat = new THREE.LineDashedMaterial({ color:0x1a1a18, dashSize:0.2, gapSize:0.15, opacity:0.18, transparent:true });
+      const line = new THREE.Line(lineGeo, lineMat);
+      line.computeLineDistances();
+      arrowGroup.add(line);
+
+      camera.fov = S.camera.fov;
+      camera.position.set(S.camera.x, S.camera.y, S.camera.z);
+      camera.lookAt(S.camera.lookX, S.camera.lookY, S.camera.lookZ);
+      camera.updateProjectionMatrix();
+
+      document.getElementById('json').value = JSON.stringify(S, null, 2);
+    }
+
+    function addSlider(containerId, obj, key, min, max, step){
+      const wrap = document.createElement('div'); wrap.className='row';
+      const lab = document.createElement('label'); lab.textContent=key;
+      const range = document.createElement('input'); range.type='range'; range.min=min; range.max=max; range.step=step; range.value=obj[key];
+      const num = document.createElement('input'); num.type='number'; num.min=min; num.max=max; num.step=step; num.value=obj[key];
+      function set(v){ v=parseFloat(v); if(Number.isNaN(v)) return; obj[key]=v; range.value=v; num.value=v; build(); }
+      range.addEventListener('input', e=>set(e.target.value));
+      num.addEventListener('input', e=>set(e.target.value));
+      wrap.append(lab,range,num);
+      document.getElementById(containerId).appendChild(wrap);
+    }
+
+    function setupUI(){
+      ['g-cam','g-p0','g-p1','g-p2','g-p3','g-shaft','g-head'].forEach(id=>document.getElementById(id).innerHTML='');
+      const cam=S.camera;
+      addSlider('g-cam',cam,'x',-20,20,0.1); addSlider('g-cam',cam,'y',0,20,0.1); addSlider('g-cam',cam,'z',-20,20,0.1);
+      addSlider('g-cam',cam,'lookX',-10,10,0.1); addSlider('g-cam',cam,'lookY',-10,10,0.1); addSlider('g-cam',cam,'lookZ',-10,10,0.1);
+      addSlider('g-cam',cam,'fov',10,90,1);
+      for(const [id,obj] of [['g-p0',S.p0],['g-p1',S.p1],['g-p2',S.p2],['g-p3',S.p3]]){
+        addSlider(id,obj,'x',-10,10,0.1); addSlider(id,obj,'y',-2,12,0.1); addSlider(id,obj,'z',-10,10,0.1);
+      }
+      const sh=S.shaft;
+      addSlider('g-shaft',sh,'widthStart',0.05,4,0.01);
+      addSlider('g-shaft',sh,'widthEnd',0.05,4,0.01);
+      addSlider('g-shaft',sh,'heightStart',0.02,3,0.01);
+      addSlider('g-shaft',sh,'heightEnd',0.02,3,0.01);
+      addSlider('g-shaft',sh,'segments',8,200,1);
+      const hd=S.head;
+      addSlider('g-head',hd,'width',0.1,5,0.01);
+      addSlider('g-head',hd,'height',0.05,3,0.01);
+      addSlider('g-head',hd,'length',0.1,5,0.01);
+    }
+
+    document.getElementById('copy').onclick = async () => {
+      const txt = JSON.stringify(S, null, 2);
+      document.getElementById('json').value = txt;
+      try { await navigator.clipboard.writeText(txt); } catch {}
+    };
+    document.getElementById('apply').onclick = () => {
+      try { S = JSON.parse(document.getElementById('json').value); setupUI(); build(); }
+      catch(e){ alert('Bad JSON'); }
+    };
+    document.getElementById('reset').onclick = () => { S = JSON.parse(JSON.stringify(DEFAULT)); setupUI(); build(); };
+
+    setupUI();
+    resize();
+    build();
+    (function animate(){ requestAnimationFrame(animate); renderer.render(scene,camera); })();
+  </script>
+</body>
+</html>
